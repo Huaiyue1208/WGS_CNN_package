@@ -1,79 +1,127 @@
-# WGS–CNN Hologram Pipeline / WGS–CNN 全息图流水线
-
 ## English
 
-### Overview
+### Project overview
 
-This repository implements the complete numerical path from random atom targets to phase-only SLM holograms:
+This repository implements the complete pipeline from random atom targets to
+SLM phase holograms:
 
-1. Generate independent random physical tweezer coordinates and WGS focal-field labels.
-2. Match randomly loaded atoms to a centered target with global squared-distance Hungarian assignment.
-3. Train and physically verify a fully convolutional CNN using streamed HDF5 data.
-4. Infer a selected matched trajectory and export one 8-bit grayscale BMP hologram per frame.
+1. Generate independent random physical coordinates and use WGS to produce CNN training labels.
+2. Use global squared-distance Hungarian assignment to match randomly loaded atoms to a centered target array.
+3. Train a fully convolutional CNN with streamed HDF5 data and perform physical verification.
+4. Infer a selected matched trajectory and export an 8-bit grayscale BMP hologram for every frame.
 
-The implementation is extracted from the verified training notebook and the matching/data-generation code in `D:\xjy\project\v1`. It contains no plotting or notebook-only code.
+The code contains no plotting, notebook display, or obsolete debugging code.
 
-### Default physical and array parameters
+### Repository structure
 
-All values are editable in `config.yaml`.
+```text
+GithubPackage/
+├── main.py                         # Complete and stage-selectable pipeline entry point
+├── config.yaml                     # Physical, array, loss, path, and runtime settings
+├── requirements.txt                # Python dependencies
+├── README.md                       # English and Chinese project documentation
+├── .gitignore                      # Excludes generated data, outputs, and caches
+├── common/
+│   ├── config.py                   # YAML loading, validation, and derived physical values
+│   ├── optics.py                   # Fourier optics, encoding, metrics, and BMP quantization
+│   └── trajectory_io.py            # Canonical NPZ and legacy PT trajectory loading
+├── dataset_generation_wgs/
+│   ├── generate_dataset.py         # Random-coordinate HDF5 dataset generation
+│   └── wgs.py                      # Expanded-grid and direct-grid WGS solvers
+├── path_matching/
+│   └── generate_trajectories.py    # Hungarian matching, interpolation, and collision checks
+├── cnn_training/
+│   ├── model.py                    # Fully convolutional hologram CNN
+│   ├── losses.py                   # Configurable local/global focal-plane loss
+│   ├── dataset.py                  # Streamed HDF5 PyTorch dataset
+│   ├── train.py                    # Training, validation split, resume, and checkpoints
+│   └── verify.py                   # Numerical WGS/CNN physical verification
+├── inference_slm/
+│   └── infer_and_export.py         # Trajectory inference, metrics, and 8-bit BMP export
+├── weights/
+│   └── best_cnn.pt                 # Bundled verified CNN weights
+├── tests/
+│   └── test_pipeline.py            # Configuration and numerical regression tests
+└── outputs/
+    └── .gitkeep                    # Generated data and results are written here and ignored by Git
+```
 
-| Parameter | Default |
+Every Python package contains an `__init__.py`. HDF5 datasets, trajectory
+files, checkpoints, metrics, and BMP files are written under `outputs/`
+according to `config.yaml` and are not committed to Git.
+
+### Default physical parameters and array sizes
+
+All parameters can be modified in `config.yaml`.
+
+| Parameter | Default value |
 |---|---:|
 | Wavelength | 532 nm |
 | Objective focal length | 12 mm |
 | SLM pixel pitch | 17 µm |
-| Gaussian beam radius | 4 mm = 235.294 SLM pixels |
+| Gaussian beam radius | 4 mm, or 235.294 SLM pixels |
 | WGS propagation grid | 8192 × 8192 |
 | CNN/SLM grid | 1024 × 1024 |
 | Physical target extent | 2588 expanded-grid pixels |
-| Nominal trap spacing | 6 µm = 16.362 CNN pixels |
-| Random training grid | 128 × 128 |
-| Random training atoms | 400 per frame |
-| Matching source grid | 30 × 30 |
-| Initially loaded atoms | 585 (65% of 900 sites) |
-| Matching target | 20 × 20 |
+| Trap spacing | 6 µm, or 16.362 CNN pixels |
+| Random training logical grid | 128 × 128 |
+| Atoms per training frame | 400 |
+| Path-matching source grid | 30 × 30 |
+| Initially loaded atoms | 585, or 65% of 900 sites |
+| Path-matching target array | 20 × 20 |
 | Moving atoms | 400 |
 | Frames per trajectory | 21 |
 
-The matching stage distinguishes the 585 initially loaded atoms from the 400 atoms selected to move. Unselected atoms remain stationary and are included in the continuous collision-clearance calculation.
+Path matching explicitly distinguishes the 585 initially loaded atoms from
+the 400 moving atoms. Unselected atoms remain stationary and are included in
+the continuous trajectory collision-clearance calculation.
 
 ### Installation
 
-Python 3.11 or newer is recommended. Install a CUDA-enabled PyTorch build suitable for the local GPU, then install the remaining packages:
+Python 3.11 or newer is recommended. First install a CUDA-enabled PyTorch
+build suitable for the local GPU, then install the remaining dependencies:
 
 ```bash
 pip install -r requirements.txt
 ```
 
-Full 8192-grid WGS generation is GPU- and storage-intensive. The default 5000-frame HDF5 file is approximately 84 GB. Generated data and outputs are excluded from Git.
+Full 8192-grid WGS generation requires substantial GPU memory and disk space.
+The default 5000-frame HDF5 dataset is approximately 84 GB. Generated data
+and output directories are not committed to Git.
 
 ### Configuration
 
-`config.yaml` is the single source of user-editable settings. It contains:
+`config.yaml` is the only configuration entry point that needs to be edited.
+It contains:
 
-- optical and hardware calibration;
-- all atom counts, source/target grids, and trajectory frame counts;
-- fixed WGS initialization and coordinate seeds;
+- optical and hardware parameters;
+- atom counts, source/target grids, and trajectory frame counts;
+- the fixed WGS initial phase and coordinate random seeds;
 - output paths and overwrite policy;
 - training, CUDA, validation, and resume settings;
-- loss definition and individual coefficients;
-- trajectory file/index and physical evaluation settings.
+- loss-function selection and individual weights;
+- trajectory file, trajectory index, and physical evaluation settings.
 
-Relative paths are interpreted from the directory containing `config.yaml`.
+Relative paths are resolved from the directory containing `config.yaml`.
 
-The default `loss.definition: local` is exactly
+The default `loss.definition: local` is:
 
 ```text
 L = 10 × (L_A,local + 0.001 × L_A,global)
-    + 10 × L_phi,wrapped,local
-    + 0.001 × L_phi,wrapped,global
+    + 10 × L_phi,local wrapped phase
+    + 0.001 × L_phi,global wrapped phase
 ```
 
-The default local mask radii are 1, producing 3 × 3 neighborhoods, and the default raw unwrapped-phase coefficient is zero. All loss radii and coefficients are controlled only by `config.yaml`. The equation is implemented directly in `cnn_training.losses.focal_plane_loss()`; `train.py` passes `definition: local` to select its exact local branch. To select the global definition, set `definition: global`.
+Both local mask radii default to 1, corresponding to 3 × 3 neighborhoods,
+and the default unwrapped-phase loss weight is 0. All loss radii and weights
+are controlled only by `config.yaml`. The formula is implemented in
+`cnn_training.losses.focal_plane_loss()`. `train.py` selects the local branch
+by passing `definition: local`. Set `definition: global` to use the global
+loss.
 
-### Run the pipeline
+### Running the pipeline
 
-Run commands from the repository root:
+Run commands from the repository root.
 
 Run the complete pipeline with one command:
 
@@ -81,18 +129,18 @@ Run the complete pipeline with one command:
 python main.py --config config.yaml
 ```
 
-The default sequence is `dataset -> path -> train -> infer`. The inference
-stage automatically uses the checkpoint produced by the training stage in the
-same run. Add verification or run selected stages as needed:
+The default order is `dataset -> path -> train -> infer`. During the same
+run, inference automatically uses the checkpoint produced by training.
+Verification can be added, or only selected stages can be run:
 
 ```bash
 python main.py --config config.yaml --stages dataset path train verify infer
 python main.py --config config.yaml --stages path infer --trajectory-index 3
 ```
 
-Existing dataset and trajectory files are reused. Pass
-`--regenerate-existing` only when they should be regenerated. Individual
-stage commands are also available:
+Existing dataset and trajectory files are reused by default. Use
+`--regenerate-existing` only when they need to be regenerated. Each stage can
+also be run independently:
 
 ```bash
 python -m dataset_generation_wgs.generate_dataset --config config.yaml
@@ -102,22 +150,35 @@ python -m cnn_training.verify --config config.yaml
 python -m inference_slm.infer_and_export --config config.yaml --trajectory-index 0
 ```
 
-The dataset generator writes `A_input`, `phi_input`, `A_label`, and `phi_label` as `(N,1,1024,1024)` float32 HDF5 arrays. It also stores the exact fixed phase and reproducibility metadata. Every sample starts from the same seed-2025 phase, and the first tweezer fixes the global phase gauge.
+Dataset generation writes `A_input`, `phi_input`, `A_label`, and `phi_label`.
+Each array has shape `(N,1,1024,1024)` and dtype float32. The HDF5 file also
+stores the fixed initial phase and reproducibility metadata. All samples share
+the seed-2025 initial phase, and the first tweezer fixes the global phase
+reference.
 
-The canonical trajectory NPZ stores `(trajectory, frame, atom, xy)` physical WGS-grid coordinates plus assignments, atom IDs, stationary paths, seeds, path lengths, and collision metrics. Inference also accepts the verified notebook's legacy flattened PT format `(trajectory × frame, atom, xy)`.
+The canonical NPZ trajectory format stores expanded WGS-grid physical
+coordinates with shape `(trajectory, frame, atom, xy)`. It also contains the
+matching assignments, atom IDs, stationary trajectories, random seeds, path
+lengths, and collision metrics. Inference also accepts the flattened PT format
+used by the verified notebook.
 
-Training writes `latest.pt`, `best_cnn.pt`, and `training_history.csv`. Verification writes per-frame and summary WGS/CNN physical metrics without figures.
+Training saves `latest.pt`, `best_cnn.pt`, and `training_history.csv`.
+Verification writes per-frame and summary WGS/CNN physical metrics without
+generating images.
 
-Inference writes:
+Inference writes 21 `phi_slm_XX.bmp` files, a BMP manifest, per-frame and
+summary physical metrics, and focal-plane phase-change CSV files for each
+transition and atom.
 
-- `phi_slm_00.bmp` through `phi_slm_20.bmp`;
-- `manifest.csv`;
-- per-frame and summary physical metrics;
-- per-transition and per-atom focal-phase changes.
+BMP export uses the verified hardware mapping: wrap phase to `[-π,π]`, map it
+linearly to `[0,255]`, clip, truncate to `uint8`, and save an unrotated and
+unflipped 1024 × 1024 grayscale BMP. No additional LUT, carrier grating,
+rotation, or flip is applied.
 
-SLM images use the exact verified mapping: wrap phase to `[-π,π]`, map linearly to `[0,255]`, clip, truncate to `uint8`, and save an unrotated/unflipped 1024 × 1024 grayscale BMP. No LUT, carrier grating, rotation, or flip is applied.
-
-If the full HDF5 file is available, inference reads its stored fixed phase. Otherwise it reproduces the full seeded phase stream on the selected PyTorch device and crops its central 1024 × 1024 region.
+If the complete HDF5 dataset is available, inference reads its stored fixed
+initial phase. Otherwise, it regenerates the complete fixed random phase
+stream on the selected PyTorch device and crops the central 1024 × 1024
+region.
 
 ### Tests
 
@@ -125,7 +186,9 @@ If the full HDF5 file is available, inference reads its stored fixed phase. Othe
 pytest -q
 ```
 
-The tests cover configuration geometry, atom counts, physical sampling, the exact local loss formula, model tensor shapes, Hungarian endpoint behavior, and pixel-exact BMP quantization.
+Tests include configuration and atom counts, physical sampling, the local
+loss formula, model tensor shapes, Hungarian trajectory endpoints, and
+pixel-exact BMP quantization.
 
 ---
 
@@ -136,11 +199,48 @@ The tests cover configuration geometry, atom counts, physical sampling, the exac
 本仓库实现从随机原子目标到 SLM 相位全息图的完整流程：
 
 1. 生成独立随机物理坐标，并使用 WGS 生成 CNN 训练标签。
-2. 使用全局平方距离 Hungarian 算法，将随机装载原子匹配到中心目标阵列。
-3. 使用流式 HDF5 数据训练全卷积 CNN，并进行无可视化的物理验证。
+2. 使用全局平方距离 Hungarian 算法，对随机装载原子进行路径匹配到中心目标阵列。
+3. 使用流式 HDF5 数据训练全卷积 CNN，并进行物理验证。
 4. 对选定的匹配轨迹进行推理，为每一帧输出 8 位灰度 BMP 全息图。
 
-代码来自已验证成功的训练 notebook 以及 `D:\xjy\project\v1` 中的数据生成和路径匹配实现。仓库不包含绘图、Notebook 显示或废弃调试代码。
+代码不包含绘图、Notebook 显示或废弃调试代码。
+
+### 仓库结构
+
+```text
+GithubPackage/
+├── main.py                         # 完整流程及分阶段运行入口
+├── config.yaml                     # 物理、阵列、损失、路径和运行参数
+├── requirements.txt                # Python 依赖
+├── README.md                       # 中英文项目文档
+├── .gitignore                      # 排除生成数据、输出和缓存
+├── common/
+│   ├── config.py                   # YAML 读取、校验和派生物理量
+│   ├── optics.py                   # 傅里叶光学、编码、指标和 BMP 量化
+│   └── trajectory_io.py            # 标准 NPZ 与旧版 PT 轨迹读取
+├── dataset_generation_wgs/
+│   ├── generate_dataset.py         # 随机坐标 HDF5 数据集生成
+│   └── wgs.py                      # 扩展网格与直接网格 WGS 求解器
+├── path_matching/
+│   └── generate_trajectories.py    # Hungarian 匹配、插值和碰撞检测
+├── cnn_training/
+│   ├── model.py                    # 全卷积全息图 CNN
+│   ├── losses.py                   # 可配置的局部/全局焦平面损失
+│   ├── dataset.py                  # 流式 HDF5 PyTorch 数据集
+│   ├── train.py                    # 训练、验证集划分、续训和 checkpoint
+│   └── verify.py                   # WGS/CNN 数值物理验证
+├── inference_slm/
+│   └── infer_and_export.py         # 轨迹推理、指标计算和 8 位 BMP 导出
+├── weights/
+│   └── best_cnn.pt                 # 随仓库提供的已验证 CNN 权重
+├── tests/
+│   └── test_pipeline.py            # 配置与数值回归测试
+└── outputs/
+    └── .gitkeep                    # 生成的数据和结果写入此目录并被 Git 忽略
+```
+
+每个 Python 包都包含 `__init__.py`。HDF5 数据集、轨迹文件、checkpoint、
+指标和 BMP 文件按照 `config.yaml` 写入 `outputs/`，不会提交到 Git。
 
 ### 默认物理参数与阵列规模
 
@@ -190,7 +290,7 @@ pip install -r requirements.txt
 
 相对路径均以 `config.yaml` 所在目录为基准。
 
-默认的 `loss.definition: local` 与成功 notebook 完全一致：
+默认的 `loss.definition: local`：
 
 ```text
 L = 10 × (L_A,局部 + 0.001 × L_A,全局)
@@ -247,5 +347,5 @@ BMP 严格采用成功 notebook 的硬件映射：相位包裹至 `[-π,π]`，�
 pytest -q
 ```
 
-测试覆盖配置和原子数、物理采样、与 notebook 完全一致的局部损失公式、模型张量形状、Hungarian 轨迹端点以及逐像素一致的 BMP 量化。
+测试包含配置和原子数、物理采样、局部损失公式、模型张量形状、Hungarian 轨迹端点以及逐像素一致的 BMP 量化。
 
