@@ -1,0 +1,88 @@
+# All relative paths are resolved from this repository root.
+physical:
+  wavelength_m: 5.32e-7
+  focal_length_m: 0.012
+  slm_pixel_pitch_m: 1.7e-5
+  beam_radius_m: 0.004
+  trap_spacing_m: 6.0e-6
+  wgs_grid_size: 8192
+  slm_grid_size: 1024
+  physical_target_extent_px: 2588
+
+geometry:
+  training_random_grid_size: 128
+  training_atom_count: 400
+  training_grid_margin: 4
+  matching_source_grid_rows: 30
+  matching_source_grid_cols: 30
+  # When set, this exact count takes precedence over filling_fraction.
+  matching_source_atom_count: 585
+  matching_filling_fraction: 0.65
+  matching_target_rows: 20
+  matching_target_cols: 20
+  trajectory_frames: 21
+
+wgs:
+  iterations: 30
+  fixed_initial_phase_seed: 2025
+  coordinate_seed: 41
+  expanded_coordinate_jitter_px: 3.0
+  batch_size: 4
+  phase_gauge: subtract_first_tweezer_phase
+
+dataset:
+  sample_count: 5000
+  output_path: outputs/datasets/wgs_random_physical.h5
+  overwrite: false
+
+path_matching:
+  num_trajectories: 240
+  base_seed: 42
+  collision_threshold_fraction: 0.5
+  output_path: outputs/trajectories.npz
+
+training:
+  data_path: outputs/datasets/wgs_random_physical.h5
+  output_dir: outputs/training
+  epochs: 50
+  batch_size: 8
+  learning_rate: 0.001
+  validation_fraction: 0.20
+  seed: 42
+  device: auto
+  cuda_index: 0
+  resume: true
+  use_amp: false
+  num_workers: 0
+
+loss:
+  # These are the only focal-plane loss constants; edit them here.
+  # definition accepts exactly: local or global. Default: local
+  definition: local
+  mask_radius: 1
+  phase_mask_radius: 1
+  amplitude_weight: 10.0
+  global_amplitude_weight: 0.001
+  unwrapped_phase_weight: 0.0
+  local_wrapped_phase_weight: 10.0
+  global_wrapped_phase_weight: 0.001
+
+verification:
+  checkpoint_path: outputs/training/checkpoints/best_cnn.pt
+  first_n_frames: 21
+  efficiency_window_size_px: 5
+  position_search_radius_px: 5
+  position_centroid_radius_px: 2
+  output_dir: outputs/verification
+
+inference:
+  trajectory_path: outputs/trajectories.npz
+  trajectory_index: 0
+  checkpoint_path: weights/best_cnn.pt
+  fixed_phase_dataset_path: outputs/datasets/wgs_random_physical.h5
+  endpoint_wgs_iterations: 30
+  efficiency_window_size_px: 5
+  position_search_radius_px: 5
+  position_centroid_radius_px: 2
+  output_dir: outputs/slm_holograms
+
